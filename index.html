@@ -1,0 +1,326 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#100e13"><title>ORBITA V22 · Sfida 7 giorni</title>
+<style>*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:radial-gradient(ellipse at 40% 10%,#251c22,transparent 58%),#0e0c11;color:#faf7f6;font:16px/1.45 system-ui;color-scheme:dark}main{max-width:480px;margin:auto;padding:14px 14px calc(40px + env(safe-area-inset-bottom))}header,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 8px}.chip{font-size:11px;font-weight:700;border:1px solid #ffb13566;color:#ffb135;border-radius:20px;padding:4px 9px}.card{background:#211b20cc;border:1px solid #ffffff16;border-radius:20px;padding:15px;margin-top:12px}button{font:inherit;font-weight:700;color:inherit;background:#2a252d;border:1px solid #ffffff1c;border-radius:16px;min-height:46px;padding:8px 14px;cursor:pointer}button:disabled{opacity:.45}.coins{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.coins button{padding:4px 0;font-size:14px}.coins [aria-pressed=true]{border-color:#ffb135;color:#ffb135}.big{width:100%;font-size:20px;min-height:60px;color:#17100a;background:linear-gradient(90deg,#ff971f,#ffc04a);border:0}#sell{background:linear-gradient(90deg,#ff737c,#ffa07a)}#price{font-size:34px;font-weight:800;letter-spacing:-1px}#pnl{font-size:26px;font-weight:800}.up{color:#55edbe}.down{color:#ff8a92}small,.soft{color:#c2b9c3;font-size:13px}#msg{color:#ffc064;min-height:24px;margin:10px 0}svg{width:100%;height:110px;display:block}table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}td,th{padding:8px 3px;border-bottom:1px solid #ffffff14}summary{cursor:pointer;font-weight:700;min-height:30px}a{color:#ffb135}#watch,#export{min-height:40px;font-size:14px}</style>
+<main><header><h1>ORBITA 22</h1><span class="chip">SOLDI FINTI</span><span class="soft" id="time"></span></header>
+<section class="card"><div class="coins"><button id="cBTC">BTC</button><button id="cETH">ETH</button><button id="cXRP">XRP</button><button id="cSOL">SOL</button><button id="cDOGE">DOGE</button></div>
+<div class="row" style="margin-top:12px"><span id="price"></span><button id="watch">Mostra prezzi in diretta</button></div><small id="live"></small>
+<svg viewBox="0 0 350 100" preserveAspectRatio="none" role="img" aria-label="Prezzo degli ultimi 60 minuti"><polyline id="line" fill="none" stroke="#ffb135" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><small>Ultimi 60 minuti</small></section>
+<section class="card"><div class="row"><span>Saldo finto</span><b id="balance"></b></div>
+<div id="position" hidden><div id="pnl"></div><small id="detail"></small></div><p id="msg" role="status"></p>
+<button class="big" id="start">Inizia la sfida</button><button class="big" id="buy" hidden>Compra ora</button><button class="big" id="sell" hidden>Vendi ora</button></section>
+<section class="card"><h2>Risultato</h2><p id="verdict"></p><div id="stats"></div><small id="gap"></small><small id="past"></small></section>
+<details class="card"><summary>Ultime operazioni</summary><div id="ops"></div><small>* chiusa ricostruendo i prezzi mentre la pagina era ferma</small><p><button id="export">Esporta registro</button></p></details>
+<details class="card"><summary>Regole e limiti</summary><p>Prezzi reali Kraken, costi prudenti OKX Europa: commissione 0,35% e slittamento 0,05% per lato, più lo spread reale. Appena compri parti quindi da circa −0,8%.</p><p>Massimo 3 € per operazione, metà importo quando il mercato è agitato o dopo una perdita. BTC di solito non si può comprare perché il minimo supera 3 €.</p><p>Chiusura automatica a −1,5% o dopo 60 minuti. Dopo 3 perdite di fila pausa fino a mezzanotte UTC. Limiti: 2% al giorno, 5% a settimana. Un calo dell’1,5% dal massimo chiude la sfida.</p><p>Se la pagina è ferma, al ritorno controlla stop e scadenza sui prezzi al minuto. Tra due letture un movimento può sfuggire o dare un prezzo peggiore dello stop.</p><p>Il robot compra dopo un calo del 3% in 15 minuti e vende dopo 15. Può restare fermo per giorni. Ha già fallito i test storici. Calcola 3 € per operazione, senza i limiti del tuo conto.</p><p>Servono almeno 30 operazioni per un primo giudizio. Sette giorni e un buon risultato non autorizzano denaro reale. Usa sempre lo stesso browser ed esporta ogni tanto.</p></details>
+<p class="soft">Nessun ordine, nessun conto collegato.</p></main>
+<script>'use strict'
+const intervals8=[1,15,60,240,1440]
+function features8(h){
+ if(h.length!==60||h.some(([t,c,v],i)=>![t,c,v].every(Number.isFinite)||c<=0||v<0||t!==h[0][0]+60*i))throw Error('Minuti mancanti o non validi')
+ const d=h.slice(1).map((a,i)=>a[1]/h[i][1]-1),mean=d.reduce((s,a)=>s+a)/59
+ const vol=a=>a.reduce((s,x)=>s+x[2],0)
+ return [1,5,15,59].map(j=>h[59][1]/h[59-j][1]-1).concat(Math.sqrt(d.reduce((s,a)=>s+(a-mean)**2,0)/59),d.reduce((s,a)=>s+Math.abs(a),0)/59,vol(h.slice(-10))/(vol(h)+1e-8),h.filter(a=>a[2]===0).length/60)
+}
+function predict8(h){
+ const x=features8(h)
+ const regime=x[4]>weights8.cut?2:x[3]>=0?0:1
+ function forest(trees,j=0){
+  return trees.reduce((v,t)=>{while(t.length===4)t=t[Math.fround(x[t[0]])<=t[1]?2:3];return v+t[j]},0)/trees.length
+ }
+ const trend=forest(weights8.trend)
+ const rows=weights8.models.map((m,i)=>{
+  const raw=forest(m.specialists[regime]),move=raw+m.bias,stop=forest(m.risk),stress=forest(m.risk,1)
+  const w=m.weights
+  const p=w[0]===null?w[1]:1/(1+Math.exp(-(w[0]+100*raw*w[1]+stop*w[2]+stress*w[3]+trend*w[4])))
+  const net=move-(2+move)*.0063
+  return {minutes:intervals8[i],p,move,net,stop,stress,raw}
+ })
+ const best=rows.filter(r=>r.p>=.5&&r.net>0&&r.stress<.5).sort((a,b)=>b.net-a.net)[0]
+ return {rows,regime,trend,best}
+}
+function book8(b){
+ const sides=[b.asks,b.bids]
+ if(!sides.every((a,k)=>a.length>=5&&a.every(([p,v],i)=>[+p,+v].every(x=>Number.isFinite(x)&&x>0)&&(!i||(p-a[i-1][0])*(k?-1:1)>0))))throw Error('Livelli del book incoerenti')
+ const ask=+b.asks[0][0],bid=+b.bids[0][0]
+ if(ask<=bid)throw Error('Book incrociato')
+ const [sell,buy]=sides.map(a=>a.reduce((s,[p,v])=>s+p*v,0))
+ return {ask,bid,spread:1-bid/ask,imbalance:(buy-sell)/(buy+sell),depth:Math.min(...sides.map(a=>+a[0][1]))}
+}
+function cost8(ask,bid,step,minQty,minEUR,rate,budget){
+ if(![ask,bid,step,minQty,minEUR,rate,budget].every(Number.isFinite)||ask<bid||Math.min(bid,step,minQty,minEUR)<=0||rate<0||rate>=1||budget<0)throw Error('Costi o minimi mancanti')
+ const qty=Math.floor(budget/ask/(1+rate)/step)*step
+ const floor=Math.ceil(Math.max(minQty,minEUR/ask)/step-1e-10)*step*ask*(1+rate)
+ return {qty,floor,ok:qty>=minQty&&qty*ask>=minEUR&&qty*ask*(1+rate)<=budget,need:ask*(1+rate)/(bid*(1-rate))-1}
+}
+function evaluate8(item,news){
+ const pred=predict8(item.h),b=book8(item.book)
+ const risk=pred.best?.stress??pred.rows[2].stress
+ const budget=3*Math.max(0,1-risk)*(pred.regime===2?.5:1)
+ const order=cost8(b.ask,b.bid,...item.limits,.0063,budget)
+ const reasons=[]
+ if(!pred.best)reasons.push('Nessuna durata supera i criteri')
+ if(!order.ok)reasons.push('Importo ridotto sotto il minimo')
+ if(b.depth<order.qty||b.imbalance<-.5)reasons.push('Liquidità o pressione sfavorevole')
+ if(pred.best&&pred.best.move<=order.need)reasons.push('Spread non coperto')
+ if(news!=='quiet')reasons.push(news==='event'?'Comunicazione monetaria recente':'Notizie non aggiornate')
+ if(!['BTC','ETH'].includes(item.name))reasons.push('Mercato fuori addestramento')
+ if(item.h.filter(a=>a[2]>0).length<45)reasons.push('Pochi minuti con scambi')
+ if(Math.abs(b.ask/item.h[59][1]-1)>.01)reasons.push('Book e prezzi disallineati')
+ return {pred,b,risk,budget,order,reasons}
+}
+function race8(h){
+ if(h.length<120||h.some(([t,o,c,v],i)=>![t,o,c,v].every(Number.isFinite)||o<=0||c<=0||v<0||t!==h[0][0]+3600*i))throw Error('Storico orario non valido')
+ const strategies=['Tendenza','Rientro','Rottura']
+ const start=h.findIndex((a,i)=>i>=24&&a[3]>0)
+ const end=h.findLastIndex(a=>a[3]>0)
+ if(end<=start+24)throw Error('Scambi insufficienti')
+ const net=(a,b)=>b/a-1-.0063*(1+b/a)
+ const rows=strategies.map((name,j)=>{
+  let n=0,sum=0,loss=0
+  for(let i=start;i+4<=end;i+=4){
+   const window=h.slice(i-24,i),last=window.at(-1)[2],r=last/window.at(-5)[2]-1
+   const signal=[r>0,r<-.01,last>Math.max(...window.slice(0,-1).map(a=>a[2]))][j]
+   if(!signal||!h[i][3]||!h[i+4][3])continue
+   const g=net(h[i][1],h[i+4][1]);n++;sum+=g;loss+=+(g<0)
+  }
+  return {name,n,avg:n?sum/n:null,loss}
+ })
+ return {rows,passive:net(h[start][1],h[end][1]),cash:0,start:h[start][0],end:h[end][0]}
+}
+function news8(t){
+ const words=[...new Set(t.toLowerCase().match(/[a-z]{3,}/g)||[])]
+ const score=words.reduce((v,k)=>v+(data8.terms[k]||0),data8.bias)
+ return /monetary policy|fomc|interest rates?|discount rate|inflation|wage tracker/i.test(t)||score>0
+}
+function status8(news,stamp,now){
+ if(!news.length||now<stamp||now-stamp>3600||!['fed','ecb'].every(k=>news.some(n=>n[1]===k)))return 'unknown'
+ return news.some(([t,,title])=>t<=now&&now-t<=6*3600&&news8(title))?'event':'quiet'
+}
+</script><script>'use strict'
+// Copie congelate da feas18.js: libro ordini, registro concatenato, orologio
+function walk18(side,qty){
+ let left=qty,sum=0
+ for(const [p,v] of side){const n=Math.min(left,+v);sum+=n*p;left-=n;if(left<=qty*1e-12)return sum/qty}
+ return null
+}
+function print18(text){let h=2166136261;for(const c of text)h=Math.imul(h^c.codePointAt(0),16777619)>>>0;return h.toString(16).padStart(8,'0')}
+function verify18(rows){
+ if(!Array.isArray(rows))return false
+ let prev='00000000',last=0
+ for(const r of rows){
+  if(!r||!Number.isFinite(r.at)||r.at<=last)return false
+  const {print,...body}=r
+  if(print!==print18(prev+JSON.stringify(body)))return false
+  prev=print;last=r.at
+ }
+ return true
+}
+function append18(rows,entry){
+ if(!verify18(rows))throw Error('Registro danneggiato')
+ if(!Number.isFinite(entry.at)||entry.at<=0)throw Error('Orario non valido')
+ const last=rows.at(-1)
+ if(last&&entry.at===last.at)return rows
+ if(last&&entry.at<last.at)throw Error('Orario precedente all’ultima prova')
+ if(rows.length>=5000)throw Error('Registro pieno, esportare')
+ return [...rows,{...entry,print:print18((last?.print??'00000000')+JSON.stringify(entry))}]
+}
+const newest18=book=>Math.max(...[...book.asks,...book.bids].map(r=>Number(r[2])))
+const clock18=(server,before,after)=>[server,before,after].every(Number.isFinite)&&after>=before&&after-before<=10&&server>=before-30&&server<=after+5
+</script><script>'use strict'
+// Sfida di 7 giorni: prezzi pubblici reali Kraken, soldi finti, costi prudenti OKX Europa. Nessun ordine.
+const V22={version:'22.1',days:7,cash:30,cap:.1,fee:.0035,slip:.0005,stressFee:.0035*1.25,stressSlip:.001,goodFee:.002,stop:.015,max:3600,day:.02,week:.05,drop:.015,streak:3,
+ coins:{BTC:['XBTEUR',1e-8,.0001],ETH:['ETHEUR',1e-6,.001],XRP:['XRPEUR',1e-4,1],SOL:['SOLEUR',1e-6,.01],DOGE:['XDGEUR',1e-6,10]}}
+const paid22=(p,q,f=V22.fee,s=V22.slip)=>q*p*(1+s)*(1+f),got22=(p,q,f=V22.fee,s=V22.slip)=>q*p*(1-s)*(1-f)
+const level22=(p,q)=>(1-V22.stop)*paid22(p,q)/got22(1,q)
+const dayOf22=t=>Math.floor(t/86400)
+// Stato ricavato SOLO dal registro: start, buy, sell, bot
+function replay22(rows){
+ const s={start:null,end:null,balance:30,peak:30,streak:0,dayLosses:0,day:null,dayBase:30,weekBase:30,pos:null,ops:[],bot:[],cursor:{},gaps:0,over:''}
+ for(const r of rows){
+  if(r.version!==V22.version)throw Error('Versione diversa')
+  if(r.type==='start'){if(s.start)throw Error('Doppio avvio');s.start=r.at;s.end=r.at+V22.days*86400;s.day=dayOf22(r.at);s.week=Math.floor((s.day+3)/7);for(const a in V22.coins)s.cursor[a]=Math.floor(r.at/60)*60+60;continue}
+  if(!s.start)throw Error('Avvio mancante')
+  roll22(s,r.at)
+  if(r.type==='buy'){if(s.pos)throw Error('Doppio acquisto');s.pos={asset:r.asset,qty:r.qty,price:r.price,t:r.at,cost:paid22(r.price,r.qty)}}
+  else if(r.type==='sell'){
+   const p=s.pos;if(!p)throw Error('Vendita senza acquisto')
+   const net=got22(r.price,p.qty)-p.cost,k=p.qty*p.price
+   s.ops.push({asset:p.asset,t:p.t,end:r.t,why:r.why,rebuilt:!!r.rebuilt,net,rate:net/p.cost,gross:r.price/p.price-1,stress:got22(r.price,p.qty,V22.stressFee,V22.stressSlip)-paid22(p.price,p.qty,V22.stressFee,V22.stressSlip),good:got22(r.price,p.qty,V22.goodFee)-paid22(p.price,p.qty,V22.goodFee)})
+   s.balance+=net;s.peak=Math.max(s.peak,s.balance);s.pos=null
+   if(net<0){s.streak++;s.dayLosses++}else{s.streak=0;s.dayLosses=0}
+   if(1-s.balance/s.peak>=V22.drop-1e-12)s.over='calo dell’1,5% dal massimo'
+  }else if(r.type==='bot'){s.bot.push(...r.trades);Object.assign(s.cursor,r.cursor);s.gaps+=r.gaps||0}
+  else throw Error('Evento sconosciuto')
+ }
+ return s
+}
+function roll22(s,t){
+ const d=dayOf22(t),w=Math.floor((d+3)/7)
+ if(d!==s.day){s.day=d;s.dayBase=s.balance;s.dayLosses=0}
+ if(w!==s.week){s.week=w;s.weekBase=s.balance}
+}
+function block22(s,t){
+ if(!s.start)return 'Sfida non iniziata'
+ roll22(s,t)
+ if(s.over)return 'Sfida terminata: '+s.over
+ if(t>=s.end)return 'I 7 giorni sono finiti'
+ if(s.pos)return 'Hai già un’operazione aperta'
+ if(s.end-t<V22.max)return 'Manca meno di un’ora alla fine'
+ if(s.balance<=s.weekBase*(1-V22.week))return 'Limite settimanale del 5% raggiunto'
+ if(s.balance<=s.dayBase*(1-V22.day))return 'Limite giornaliero del 2% raggiunto'
+ if(s.dayLosses>=V22.streak)return '3 perdite di fila: pausa fino a mezzanotte UTC'
+ return ''
+}
+function high22(c){ // volatilità dell'ultima ora contro il terzo quartile delle ore precedenti
+ const x=c.slice(1).map((r,i)=>Math.log(r[4]/c[i][4])),v=[]
+ for(let i=60;i<=x.length;i+=15){const g=x.slice(i-60,i),m=g.reduce((a,b)=>a+b)/60;v.push(Math.sqrt(g.reduce((a,b)=>a+(b-m)**2,0)/60))}
+ const g=x.slice(-60),m=g.reduce((a,b)=>a+b,0)/60,now=Math.sqrt(g.reduce((a,b)=>a+(b-m)**2,0)/60)
+ return v.length<30||now>v.sort((a,b)=>a-b)[Math.floor(v.length*.75)]
+}
+function size22(s,asset,ask,high){
+ const [,unit,min]=V22.coins[asset],stake=Math.min(3,s.balance*V22.cap)*(high?.5:1)/2**Math.min(s.streak,2)
+ const qty=Math.floor(stake/paid22(ask,1)/unit+1e-9)*unit
+ return {qty,stake,ok:qty>=min&&qty>0,need:paid22(ask,min)}
+}
+// Controllo di stop e scadenza su candele [t,o,h,l,c] di passo 'step'. Le candele devono coprire dall'ingresso.
+function check22(pos,candles,step,now){
+ const lv=level22(pos.price,pos.qty),end=pos.t+V22.max,first=Math.floor(pos.t/step)*step,c=candles.filter(r=>r[0]>=first&&r[0]<now)
+ if(!c.length||c[0][0]!==first||c.some((r,i)=>r[0]!==first+i*step)||c.at(-1)[0]+step<Math.min(end,Math.floor(now/step)*step))throw Error('Candele mancanti')
+ for(const r of c){
+  if(r[0]>=end)return {price:r[1],t:end,why:'scadenza'}
+  // la candela dell'ingresso contiene anche prezzi precedenti: a 1 minuto si salta, a passi più lunghi si conta per prudenza
+  if(r[0]<pos.t&&step===60)continue
+  if(r[3]<=lv)return {price:r[0]<pos.t?lv:Math.min(lv,r[1]),t:Math.max(pos.t,r[0]),why:'stop'}
+ }
+ return now>=end?{price:c.at(-1)[4],t:end,why:'scadenza'}:null
+}
+// Robot: regola rimbalzo V21, −3% in 15 minuti, uscita dopo 15. Solo candele chiuse, slittamento 0,10% per lato.
+function bot22(asset,c,cursor,stopAt){
+ const trades=[];let gaps=0,at=new Map(c.map((r,i)=>[r[0],i]))
+ const first=c[0][0]+15*60;if(cursor<first){gaps=(first-cursor)/60;cursor=first}
+ while(at.has(cursor)&&cursor<stopAt){
+  const i=at.get(cursor)
+  if(c[i][4]/c[i-15][4]-1>-.03){cursor+=60;continue}
+  const k=i+2,e=k+15;if(e>=c.length)break
+  const o=c[k][1],n=x=>got22(x,1,V22.fee,.001)/paid22(o,1,V22.fee,.001)-1,lv=.985*paid22(o,1,V22.fee,.001)/got22(1,1,V22.fee,.001)
+  let x=c[e][1],j=e,why='scadenza';for(let m=k;m<e;m++)if(c[m][3]<=lv){j=m;x=m===k?lv:Math.min(lv,c[m][1]);why='stop';break}
+  trades.push({asset,t:c[k][0],end:c[j][0],rate:n(x),gross:x/o-1,why});cursor=c[j][0]
+ }
+ return {trades,cursor,gaps}
+}
+function verdict22(ops,done){
+ const n=ops.length;if(!n)return {n,text:done?'Nessuna operazione: nessuna conclusione possibile.':'Nessuna operazione chiusa.'}
+ const x=ops.map(o=>o.rate),m=x.reduce((a,b)=>a+b)/n,sd=n>1?Math.sqrt(x.reduce((a,b)=>a+(b-m)**2,0)/(n-1)):NaN,e=2.05*sd/Math.sqrt(n)
+ const text=n<30?'Troppo poche operazioni per giudicare ('+n+' su almeno 30).':m-e>0?'Risultato positivo oltre il margine d’errore. È un indizio da ripetere, non un via libera ai soldi veri.':m+e<0?'Perdita netta oltre il margine d’errore: questo modo di operare non funziona.':'Non distinguibile dalla fortuna.'
+ return {n,m,low:m-e,high:m+e,text}
+}
+</script><script>'use strict'
+const get=id=>document.getElementById(id),put=(id,v)=>{get(id).textContent=v},K22='orbita22.sfida',eur=(x,n=3)=>(x>0?'+':'')+x.toFixed(n).replace('.',',')+' €',pc=(x,n=2)=>(x>0?'+':'')+(x*100).toFixed(n).replace('.',',')+'%'
+const px22=x=>x.toLocaleString('it-IT',{maximumSignificantDigits:7})+' €',hh=t=>new Date(t*1000).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+let coin='SOL',busy=false,quote=null,candles=null,lastFull=0,lastBot=0,note='',bad=false
+// Aprendo un file locale, Chromium a volte mostra la memoria vuota se letta subito: prima lettura ritardata e copia in IndexedDB
+let ready=false
+const db22=(mode,f)=>new Promise((ok,no)=>{const o=indexedDB.open('orbita22',1);o.onupgradeneeded=()=>o.result.createObjectStore('copia');o.onerror=()=>no(Error('Copia di sicurezza non disponibile'));o.onsuccess=()=>{const t=o.result.transaction('copia',mode),q=f(t.objectStore('copia'));t.oncomplete=()=>{o.result.close();ok(q.result)};t.onerror=t.onabort=()=>{o.result.close();no(Error('Copia di sicurezza non riuscita'))}}})
+const copy22=raw=>db22('readwrite',s=>s.put(raw,'registro')).catch(()=>{})
+function rows22(){const r=JSON.parse(localStorage.getItem(K22)||'[]');if(!verify18(r))throw Error('Registro danneggiato: esportalo, non viene modificato');return r}
+function write22(expect,event){
+ const r=rows22();if(r.length!==expect)throw Error('Registro aggiornato in un’altra scheda')
+ const now=Date.now()/1000;if(r.length&&now<r.at(-1).at-1)throw Error('Orologio tornato indietro')
+ const at=Math.max(now,r.length?r.at(-1).at+.001:0);const raw=JSON.stringify(append18(r,{at,version:V22.version,...event}));localStorage.setItem(K22,raw);copy22(raw)
+}
+const done22=s=>!!s.start&&!s.pos&&(!!s.over||Date.now()/1000>=s.end),past22=()=>Object.keys(localStorage).filter(k=>k.startsWith(K22+'.archivio.')).length
+async function api(path){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),9000)
+ try{const r=await fetch('https://api.kraken.com/0/public/'+path,{signal:c.signal,credentials:'omit',cache:'no-store'}),a=await r.json(),k=Object.keys(a.result||{}).find(k=>k!=='last');if(!r.ok||a.error?.length||!k)throw Error('Kraken non risponde');return a.result[k]}finally{clearTimeout(t)}
+}
+const ohlc=async(a,step=60)=>(await api('OHLC?pair='+V22.coins[a][0]+'&interval='+step/60)).map(r=>r.slice(0,5).map(Number))
+async function book22(a){
+ const before=Date.now()/1000,b=await api('Depth?pair='+V22.coins[a][0]+'&count=25'),after=Date.now()/1000
+ const x=book8(b);if(!clock18(newest18(b),before,after))throw Error('Prezzo non aggiornato o orologio errato')
+ return {asset:a,book:b,ask:x.ask,bid:x.bid,spread:x.spread,at:after}
+}
+const exit22=(p,q)=>walk18(q.book.bids,p.qty)
+async function guard22(s,now){ // operazione aperta: ricostruzione su candele, poi prezzo dal vivo
+ const p=s.pos,age=now-p.t,step=age<11*3600?60:age<55*3600?300:age<7*86400?900:3600
+ const hit=check22(p,await ohlc(p.asset,step),step,now)
+ if(hit){write22(rows22().length,{type:'sell',...hit,rebuilt:true});note='Operazione chiusa: '+hit.why;return true}
+ return false
+}
+async function bot(s,now){
+ const trades=[],cursor={},stopAt=Math.floor(Math.min(now,s.end)/60)*60;let gaps=0
+ for(const a in V22.coins){
+  const c=(a===coin&&candles?candles:await ohlc(a)).filter(r=>r[0]+60<=now),b=bot22(a,c,s.cursor[a],stopAt)
+  trades.push(...b.trades);cursor[a]=b.cursor;gaps+=b.gaps
+ }
+ if(trades.length||gaps||Object.keys(cursor).some(a=>cursor[a]-s.cursor[a]>=3600)||now>=s.end&&Object.keys(cursor).some(a=>cursor[a]>s.cursor[a]))write22(rows22().length,{type:'bot',trades,cursor,gaps})
+}
+async function tick22(full=false){
+ if(!ready||busy||document.hidden)return
+ busy=true;draw22()
+ try{
+  const now=Date.now()/1000;let s=replay22(rows22())
+  full=full||now-lastFull>=60
+  if(s.pos&&full)await guard22(s,now)
+  s=replay22(rows22())
+  const a=s.pos?s.pos.asset:coin
+  if(s.pos)coin=a
+  const q=await book22(a);if(a!==coin)return
+  quote=q
+  if(s.pos){const x=exit22(s.pos,q),t=Date.now()/1000;if(x&&(got22(x,s.pos.qty)<=s.pos.cost*(1-V22.stop)||t>=s.pos.t+V22.max)){const why=t>=s.pos.t+V22.max?'scadenza':'stop';write22(rows22().length,{type:'sell',price:x,t,why});note='Operazione chiusa: '+why}}
+  if(full){const c=await ohlc(a);if(a===coin)candles=c;s=replay22(rows22());if(s.start&&!(now>=s.end+7200&&Object.values(s.cursor).every(t=>t>=Math.floor(s.end/60)*60)))if(now-lastBot>=300){await bot(s,now);lastBot=now}lastFull=now}
+  if(bad){note='';bad=false}
+ }catch(e){bad=true;quote=null;note=e.name==='AbortError'?'Rete lenta, riprovo':e.message}
+ finally{busy=false;draw22()}
+}
+async function act22(kind){
+ if(!ready||busy)return
+ busy=true;note='';bad=false;draw22()
+ try{
+  const n=rows22().length,s=replay22(rows22())
+  if(kind==='start'){if(s.start&&!done22(s))throw Error('Sfida già in corso');if(!n&&await db22('readonly',s=>s.get('registro')))throw Error('Esiste già un registro ma il browser non lo mostra. Ricarica la pagina: non è stato toccato nulla');await book22(coin);if(rows22().length!==n)throw Error('Registro aggiornato in un’altra scheda');if(n){localStorage.setItem(K22+'.archivio.'+Math.round(s.start*1000),localStorage.getItem(K22));localStorage.removeItem(K22)}write22(0,{type:'start'});note='Sfida iniziata';on22=true;put('watch','Ferma prezzi');lastFull=lastBot=0}
+  if(kind==='buy'){
+   const a=coin,why=block22(s,Date.now()/1000);if(why)throw Error(why)
+   const [q,c,pair]=await Promise.all([book22(a),ohlc(a),api('AssetPairs?pair='+V22.coins[a][0])]);if(a!==coin)throw Error('Moneta cambiata')
+   if(pair.status!=='online')throw Error('Mercato non disponibile')
+   const z=size22(s,a,q.ask,high22(c.filter(r=>r[0]+60<=q.at)));if(!z.ok)throw Error('Servono almeno '+z.need.toFixed(2).replace('.',',')+' €, l’importo consentito ora è '+z.stake.toFixed(2).replace('.',',')+' €')
+   const price=walk18(q.book.asks,z.qty),back=walk18(q.book.bids,z.qty);if(!price||!back)throw Error('Poca liquidità')
+   if(got22(back,z.qty,V22.stressFee,V22.stressSlip)<=paid22(price,z.qty,V22.stressFee,V22.stressSlip)*(1-V22.stop))throw Error('Costi troppo alti in questo momento')
+   write22(n,{type:'buy',asset:a,qty:z.qty,price});quote=q;note='Comprato con soldi finti'
+  }
+  if(kind==='sell'){
+   if(!s.pos)throw Error('Nessuna operazione aperta')
+   if(!await guard22(s,Date.now()/1000)){const q=await book22(s.pos.asset),x=exit22(s.pos,q);if(!x)throw Error('Poca liquidità');write22(n,{type:'sell',price:x,t:Date.now()/1000,why:'tua scelta'});quote=q;note='Venduto'}
+  }
+ }catch(e){note=e.name==='AbortError'?'Rete lenta: nulla è stato registrato':e.message}
+ finally{busy=false;draw22()}
+}
+function draw22(){
+ if(!ready){put('msg','Carico il registro…');for(const b of ['start','buy','sell'])get(b).disabled=true;return}
+ let s;try{s=replay22(rows22())}catch(e){put('msg',e.message);for(const b of ['start','buy','sell'])get(b).disabled=true;return}
+ const now=Date.now()/1000,fresh=quote&&quote.asset===coin&&now-quote.at<30&&now>=quote.at-2,why=block22(s,now),p=s.pos
+ const end=done22(s);get('start').hidden=!!s.start&&!end;put('start',end?'Nuova sfida':'Inizia la sfida');get('buy').hidden=!s.start||!!p||end;get('sell').hidden=!p;get('start').disabled=busy;get('buy').disabled=busy||!!why||!fresh;get('sell').disabled=busy
+ for(const a in V22.coins){const b=get('c'+a);b.setAttribute('aria-pressed',String(a===coin));b.disabled=!!p&&a!==coin}
+ put('price',fresh?px22(quote.bid):'—');put('live',fresh?'In diretta · spread '+pc(quote.spread,3).replace('+',''):'Prezzo in pausa')
+ put('msg',note||(!s.start?'Premi Inizia: hai 30 € finti e 7 giorni.':p?'':why||'Puoi operare.'))
+ if(s.start){const left=Math.max(0,s.end-now);put('time',s.over||left===0?'Sfida conclusa':'Mancano '+Math.floor(left/86400)+' g '+Math.floor(left%86400/3600)+' h')}else put('time','7 giorni')
+ put('past',past22()?'Sfide precedenti: '+past22()+'. Più tentativi fai, più è facile che uno vada bene per caso.':'')
+ let open=0;get('position').hidden=!p
+ if(p){const x=fresh?exit22(p,quote):null;if(x)open=got22(x,p.qty)-p.cost;get('pnl').className=open>=0?'up':'down';put('pnl',x?eur(open)+' · '+pc(open/p.cost):'in attesa del prezzo');put('detail',p.asset+' comprato a '+px22(p.price)+' · pareggio '+px22(p.cost/got22(1,p.qty))+' · stop '+px22(level22(p.price,p.qty))+' · chiusura entro '+hh(p.t+V22.max))}
+ put('balance',(s.balance+open).toFixed(2).replace('.',',')+' €')
+ const S=(k)=>s.ops.reduce((v,o)=>v+o[k],0),v=verdict22(s.ops,s.start&&(now>=s.end||s.over)),b=verdict22(s.bot)
+ put('verdict',v.text)
+ const T=[['','Tu','Robot'],['Operazioni',v.n,b.n],['Vinte',s.ops.filter(o=>o.net>0).length,s.bot.filter(o=>o.rate>0).length],['Media prima dei costi',v.n?pc(S('gross')/v.n):'—',b.n?pc(s.bot.reduce((a,o)=>a+o.gross,0)/b.n):'—'],['Media dopo i costi',v.n?pc(v.m):'—',b.n?pc(b.m):'—'],['Totale netto',eur(S('net')),b.n?eur(3*s.bot.reduce((a,o)=>a+o.rate,0)):'—'],['Con costi peggiori',eur(S('stress')),'—'],['Con commissione 0,20%',eur(S('good')),'—'],['Non fare nulla','0 €','0 €']]
+ fill22('stats',T);fill22('ops',[['Ora','Moneta','Esito','Netto'],...s.ops.slice(-10).reverse().map(o=>[hh(o.end),o.asset,o.why+(o.rebuilt?' *':''),eur(o.net)])])
+ put('gap',s.gaps?'Il robot non ha potuto osservare '+Math.round(s.gaps/60)+' ore-mercato mentre la pagina era chiusa.':'')
+ const c=(candles||[]).slice(-60).map(r=>r[4]);if(c.length>1&&fresh){const lo=Math.min(...c),hi=Math.max(...c);get('line').setAttribute('points',c.map((x,i)=>(i*350/(c.length-1)).toFixed(1)+','+(hi===lo?50:95-(x-lo)/(hi-lo)*90).toFixed(1)).join(' '))}else get('line').setAttribute('points','')
+}
+function fill22(id,rows){const t=document.createElement('table');rows.forEach((r,i)=>{const tr=t.insertRow();for(const x of r){const c=document.createElement(i?'td':'th');c.textContent=x;tr.append(c)}});get(id).replaceChildren(t)}
+for(const k of ['start','buy','sell'])get(k).onclick=()=>act22(k)
+for(const a in V22.coins)get('c'+a).onclick=()=>{if(busy||a===coin)return;coin=a;quote=null;candles=null;note='';lastFull=0;draw22();tick22()}
+get('export').onclick=()=>{const all=Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith(K22)).map(k=>[k,localStorage.getItem(k)])),raw=JSON.stringify(all);if(raw==='{}'){put('msg','Nulla da esportare');return}const l=document.createElement('a');l.download='ORBITA22-sfida.json';l.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));l.click();setTimeout(()=>URL.revokeObjectURL(l.href),3000)}
+document.addEventListener('visibilitychange',()=>{quote=null;lastFull=lastBot=0;draw22();if(!document.hidden&&on22)tick22(true)})
+let on22=false
+get('watch').onclick=()=>{on22=!on22;put('watch',on22?'Ferma prezzi':'Mostra prezzi in diretta');if(on22)tick22(true);else{quote=null;draw22()}}
+setInterval(()=>{if(on22)tick22();draw22()},10000)
+function rows22safe(){try{const s=replay22(rows22());return !!s.pos}catch{return false}}
+draw22()
+setTimeout(()=>{ready=true;draw22();if(rows22safe()){on22=true;put('watch','Ferma prezzi');tick22(true)}},400)
+</script></html>
